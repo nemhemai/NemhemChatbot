@@ -151,7 +151,13 @@ def get_db():
 def verify_password(plain_password, hashed_password):
     return pwd_context.verify(plain_password, hashed_password)
 
-def get_password_hash(password):
+def get_password_hash(password: str):
+    # FIXED: Truncate password to 72 bytes to avoid bcrypt error
+    if isinstance(password, str):
+        password_bytes = password.encode('utf-8')
+        if len(password_bytes) > 72:
+            password_bytes = password_bytes[:72]
+        password = password[:72]
     return pwd_context.hash(password)
 
 def create_access_token(data: dict, expires_delta: datetime.timedelta | None = None):
@@ -266,7 +272,7 @@ if API_KEYS_STR:
 
 print(f"🔑 Loaded {len(API_KEYS)} API keys from environment variable")
 if len(API_KEYS) < 50:  # If you expect 50 keys but got fewer
-    print(f"⚠️  Warning: Expected 50 keys but only loaded {len(API_KEYS)}")
+    print(f"⚠️   Warning: Expected 50 keys but only loaded {len(API_KEYS)}")
     print(f"   Raw environment variable length: {len(API_KEYS_STR)}")
     print(f"   Raw preview: {API_KEYS_STR[:200]}...")
 
@@ -313,7 +319,7 @@ def query_ollama_data_analysis(prompt, model=DATA_ANALYSIS_MODEL, timeout=REQUES
             "num_ctx": 4096
         }
     }
-    
+   
     for attempt in range(retries):
         try:
             response = requests.post(
@@ -322,7 +328,7 @@ def query_ollama_data_analysis(prompt, model=DATA_ANALYSIS_MODEL, timeout=REQUES
                 json=data,
                 timeout=timeout
             )
-            
+           
             if response.status_code == 200:
                 result = response.json()
                 if 'response' in result:
@@ -337,39 +343,39 @@ def query_ollama_data_analysis(prompt, model=DATA_ANALYSIS_MODEL, timeout=REQUES
                         error_msg = error_data['error']
                 except:
                     error_msg = response.text or error_msg
-                
+               
                 if attempt == retries - 1:  # Last attempt
                     return f"API Error: {error_msg}"
-                
+               
         except requests.exceptions.Timeout:
             if attempt == retries - 1:  # Last attempt
                 return "TIMEOUT_ERROR"
-                
+               
         except Exception as e:
             if attempt == retries - 1:  # Last attempt
                 return f"Connection Error: {str(e)}"
-        
+       
         # Exponential backoff before retry
         if attempt < retries - 1:
             wait_time = (2 ** attempt) * 2  # 2, 4, 8 seconds
             time.sleep(wait_time)
-    
+   
     return "Failed after multiple attempts"
 
 def generate_fallback_code(question, df):
     """Generate fallback code when AI is unavailable"""
     question_lower = question.lower()
-    
+   
     # Get numeric columns for analysis
     numeric_cols = df.select_dtypes(include=['number']).columns.tolist()
-    
+   
     if not numeric_cols:
         return """
 # No numeric columns found for analysis
 print("No numeric columns found in the dataset for analysis.")
 print("\\nAvailable columns:", df.columns.tolist())
 """
-    
+   
     if "correlation" in question_lower or "heatmap" in question_lower:
         return """
 # Correlation heatmap of numeric columns
@@ -388,11 +394,11 @@ else:
     sns.heatmap(correlation_matrix, annot=True, cmap='coolwarm', center=0, fmt='.2f')
     plt.title('Correlation Heatmap of Numeric Features')
     plt.tight_layout()
-    
+   
     print("Correlation Matrix:")
     print(correlation_matrix)
 """
-    
+   
     elif "histogram" in question_lower or "distribution" in question_lower:
         return """
 # Create histograms for numeric columns
@@ -415,7 +421,7 @@ plt.tight_layout()
 print("Basic statistics for numeric columns:")
 print(df.describe())
 """
-    
+   
     else:
         return """
 # Basic dataset analysis
@@ -432,7 +438,7 @@ def execute_data_analysis_code(code, df, globals_dict=None):
     """Safely execute Python code with dataframe context"""
     if globals_dict is None:
         globals_dict = {}
-    
+   
     # Prepare execution environment with the actual dataframe
     exec_globals = {
         'df': df,
@@ -449,49 +455,49 @@ def execute_data_analysis_code(code, df, globals_dict=None):
         'mean_squared_error': mean_squared_error,
         **globals_dict
     }
-    
+   
     # Clean the code - remove any file loading attempts
     cleaned_code = code.replace("pd.read_csv('path_to_your_dataset.csv')", "df")
     cleaned_code = cleaned_code.replace("pd.read_csv(", "# pd.read_csv(")
     cleaned_code = cleaned_code.replace("df = pd.read_csv", "# df = pd.read_csv")
-    
+   
     # Capture output
     output = io.StringIO()
     chart_data = None
-    
+   
     try:
         with redirect_stdout(output):
             exec(cleaned_code, exec_globals)
-        
+       
         # Get printed output
         printed_output = output.getvalue()
-        
+       
         # Check if a plot was created and save it as base64
         if plt.get_fignums():
             # Get the current figure
             fig = plt.gcf()
-            
+           
             # Save plot to base64 string
             buffer = io.BytesIO()
             fig.savefig(buffer, format='png', dpi=300, bbox_inches='tight')
             buffer.seek(0)
             plot_data = buffer.getvalue()
             buffer.close()
-            
+           
             # Convert to base64
             chart_data = base64.b64encode(plot_data).decode('utf-8')
-            
+           
             # Clear the figure
             plt.clf()
             plt.close('all')
-        
+       
         return {
             'success': True,
             'output': printed_output,
             'chart': chart_data,
             'globals': exec_globals
         }
-    
+   
     except Exception as e:
         plt.close('all')  # Clean up any plots
         return {
@@ -503,11 +509,11 @@ def execute_data_analysis_code(code, df, globals_dict=None):
 def load_csv_file(file_path):
     """Load CSV file with multiple fallback methods"""
     import chardet
-    
+   
     # Read the file content first to detect encoding
     with open(file_path, 'rb') as f:
         raw_content = f.read()
-    
+   
     # Try to detect encoding
     try:
         detected_enc = chardet.detect(raw_content)['encoding']
@@ -515,7 +521,7 @@ def load_csv_file(file_path):
             detected_enc = 'utf-8'
     except:
         detected_enc = 'utf-8'
-    
+   
     # Try different methods to read the file
     methods = [
         lambda: pd.read_csv(file_path, encoding=detected_enc),
@@ -526,7 +532,7 @@ def load_csv_file(file_path):
         lambda: pd.read_csv(file_path, sep=';', encoding=detected_enc),
         lambda: pd.read_csv(file_path, sep='\t', encoding=detected_enc),
     ]
-    
+   
     for method in methods:
         try:
             df = method()
@@ -536,7 +542,7 @@ def load_csv_file(file_path):
                 return df
         except Exception:
             continue
-    
+   
     return None
 
 # ============================================================================
@@ -554,7 +560,7 @@ def debug_api_keys():
     """Diagnostic endpoint to check API key parsing"""
     raw_keys_str = os.getenv("OPENROUTER_API_KEYS", "")
     parsed_keys = [key.strip() for key in raw_keys_str.split(",") if key.strip()]
-    
+   
     return {
         "raw_environment_variable_length": len(raw_keys_str),
         "raw_environment_variable_preview": raw_keys_str[:100] + "..." if len(raw_keys_str) > 100 else raw_keys_str,
@@ -596,12 +602,12 @@ def ask_model(data: PromptInput, db=Depends(get_db), current_user: User = Depend
             "engines": "google,bing,duckduckgo",
             "pageno": 1
         }
-        
+       
         search_response = requests.get(searxng_url, params=params, timeout=10)
         if search_response.ok:
             search_data = search_response.json()
             search_results = search_data.get("results", [])[:5]  # Limit to 5 results
-            
+           
             if search_results:
                 searxng_context = "\n[SEARCH RESULTS START]\n"
                 for idx, result in enumerate(search_results, 1):
@@ -619,7 +625,7 @@ def ask_model(data: PromptInput, db=Depends(get_db), current_user: User = Depend
         full_prompt += pdf_context
     if searxng_context:
         full_prompt += searxng_context
-    
+   
     full_prompt += context + f"Based on the above search results and context, please answer the following question: {data.prompt}\nAI:"
 
     # Use Ollama local API
@@ -639,11 +645,11 @@ def ask_model(data: PromptInput, db=Depends(get_db), current_user: User = Depend
         # First, yield the search results as a separate message
         if searxng_context:
             yield json.dumps({
-                "type": "search_results", 
+                "type": "search_results",
                 "content": searxng_context,
                 "done": False
             }) + "\n"
-        
+       
         try:
             with requests.post(ollama_url, json=payload, stream=True, timeout=600) as response:
                 response.raise_for_status()
@@ -656,7 +662,7 @@ def ask_model(data: PromptInput, db=Depends(get_db), current_user: User = Depend
                             done = data_json.get("done", False)
                             yield json.dumps({
                                 "type": "model_response",
-                                "response": resp, 
+                                "response": resp,
                                 "done": done
                             }) + "\n"
                             if done:
@@ -668,7 +674,7 @@ def ask_model(data: PromptInput, db=Depends(get_db), current_user: User = Depend
         except Exception as e:
             yield json.dumps({
                 "type": "error",
-                "error": f"Ollama error: {str(e)}", 
+                "error": f"Ollama error: {str(e)}",
                 "done": True
             }) + "\n"
 
@@ -702,26 +708,26 @@ async def upload_csv(
 ):
     """Upload CSV file for data analysis"""
     print(f"Received upload request for session: {session_id}")
-    
+   
     # Validate file
     if not file.filename:
         raise HTTPException(status_code=400, detail="No file provided")
-        
+       
     if not file.filename.lower().endswith('.csv'):
         raise HTTPException(
-            status_code=400, 
+            status_code=400,
             detail=f"Invalid file type: {file.filename}. Only CSV files are allowed"
         )
-    
+   
     # Create unique filename to avoid conflicts
     timestamp = int(time.time())
     filename = f"{current_user.id}_{session_id}_{timestamp}_{file.filename}"
     file_path = os.path.join(CSV_UPLOAD_DIR, filename)
-    
+   
     print(f"Processing file: {filename}")
     print(f"File size: {file.size if hasattr(file, 'size') else 'unknown'}")
     print(f"Content type: {file.content_type}")
-    
+   
     # Save file
     try:
         print("Reading file content...")
@@ -730,35 +736,35 @@ async def upload_csv(
             error_msg = "Uploaded file is empty"
             print(f"Error: {error_msg}")
             raise HTTPException(status_code=400, detail=error_msg)
-        
+       
         print(f"Read {len(content)} bytes, writing to {file_path}")
-        
+       
         # Ensure the directory exists
         os.makedirs(os.path.dirname(file_path), exist_ok=True)
-        
+       
         with open(file_path, "wb") as buffer:
             buffer.write(content)
-        
+       
         # Verify file was written
         if not os.path.exists(file_path):
             error_msg = f"File was not saved to {file_path}"
             print(f"Error: {error_msg}")
             raise HTTPException(status_code=500, detail=error_msg)
-            
+           
         file_size = os.path.getsize(file_path)
         print(f"File saved successfully. Size: {file_size} bytes")
-        
+       
         if file_size == 0:
             error_msg = "Saved file is empty"
             print(f"Error: {error_msg}")
             os.remove(file_path)  # Clean up empty file
             raise HTTPException(status_code=400, detail=error_msg)
-            
+           
     except Exception as e:
         if os.path.exists(file_path):
             os.remove(file_path)
         raise HTTPException(status_code=500, detail=f"Error saving file: {str(e)}")
-    
+   
     # Try to load and analyze the CSV
     try:
         df = load_csv_file(file_path)
@@ -766,14 +772,14 @@ async def upload_csv(
             if os.path.exists(file_path):
                 os.remove(file_path)
             raise HTTPException(
-                status_code=400, 
+                status_code=400,
                 detail="Could not read CSV file. Please ensure it's a valid CSV file with proper formatting."
             )
-        
+       
         # Get basic info about the dataset
         try:
             sample_data = df.head(5).to_dict('records') if len(df) > 0 else {}
-            
+           
             columns_info = {
                 'columns': df.columns.tolist(),
                 'dtypes': df.dtypes.astype(str).to_dict(),
@@ -784,7 +790,7 @@ async def upload_csv(
             if os.path.exists(file_path):
                 os.remove(file_path)
             raise HTTPException(status_code=400, detail=f"Error processing CSV data: {str(e)}")
-        
+       
         # Store in database
         csv_record = UploadedCSV(
             user_id=current_user.id,
@@ -796,7 +802,7 @@ async def upload_csv(
         db.add(csv_record)
         db.commit()
         db.refresh(csv_record)
-        
+       
         # Ensure sample_data is a dictionary for the response
         response_data = {
             'filename': file.filename,
@@ -805,9 +811,9 @@ async def upload_csv(
             'dtypes': df.dtypes.astype(str).to_dict(),
             'sample_data': sample_data
         }
-        
+       
         return response_data
-        
+       
     except Exception as e:
         # Clean up file if processing failed
         if os.path.exists(file_path):
@@ -821,19 +827,19 @@ def data_analysis(
     current_user: User = Depends(get_current_user)
 ):
     """Process data analysis questions"""
-    
+   
     # Get the uploaded CSV for this session
     csv_record = db.query(UploadedCSV).filter(
         UploadedCSV.user_id == current_user.id,
         UploadedCSV.session_id == data.session_id
     ).order_by(UploadedCSV.timestamp.desc()).first()
-    
+   
     if not csv_record:
         raise HTTPException(status_code=400, detail="No CSV file uploaded for this session")
-    
+   
     if not os.path.exists(csv_record.file_path):
         raise HTTPException(status_code=400, detail="CSV file not found. Please re-upload.")
-    
+   
     # Load the CSV
     try:
         df = load_csv_file(csv_record.file_path)
@@ -841,7 +847,7 @@ def data_analysis(
             raise HTTPException(status_code=400, detail="Could not load CSV file")
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Error loading CSV: {str(e)}")
-    
+   
     def stream_data_analysis():
         try:
             # Check if Ollama is available
@@ -852,7 +858,7 @@ def data_analysis(
                     ollama_available = False
             except:
                 ollama_available = False
-            
+           
             if ollama_available and data.model in ALLOWED_OLLAMA_MODELS:
                 # Generate code using AI
                 yield json.dumps({
@@ -860,7 +866,7 @@ def data_analysis(
                     "message": "Generating analysis code with AI...",
                     "done": False
                 }) + "\n"
-                
+               
                 context = f"""
 Dataset: {df.shape[0]} rows, {df.shape[1]} columns
 Columns: {list(df.columns)}
@@ -875,9 +881,9 @@ RULES:
 
 Question: {data.prompt}
 Code:"""
-                
+               
                 ai_response = query_ollama_data_analysis(context, model=data.model)
-                
+               
                 if "Error" in ai_response or "TIMEOUT" in ai_response:
                     yield json.dumps({
                         "type": "status",
@@ -887,9 +893,9 @@ Code:"""
                     code = generate_fallback_code(data.prompt, df)
                 else:
                     # Extract code from AI response
-                    if '```python' in ai_response:
+                    if '```':
                         code_start = ai_response.find('```python') + 9
-                        code_end = ai_response.find('```', code_start)
+                        code_end = ai_response.find('```')
                         code = ai_response[code_start:code_end].strip()
                     else:
                         code = ai_response.strip()
@@ -900,23 +906,23 @@ Code:"""
                     "done": False
                 }) + "\n"
                 code = generate_fallback_code(data.prompt, df)
-            
+           
             # Send the generated code
             yield json.dumps({
                 "type": "code",
                 "content": code,
                 "done": False
             }) + "\n"
-            
+           
             # Execute the code
             yield json.dumps({
                 "type": "status",
                 "message": "Executing analysis...",
                 "done": False
             }) + "\n"
-            
+           
             result = execute_data_analysis_code(code, df)
-            
+           
             if result['success']:
                 # Send output if any
                 if result.get('output'):
@@ -925,7 +931,7 @@ Code:"""
                         "content": result['output'],
                         "done": False
                     }) + "\n"
-                
+               
                 # Send chart if any
                 if result.get('chart'):
                     yield json.dumps({
@@ -933,7 +939,7 @@ Code:"""
                         "content": result['chart'],
                         "done": False
                     }) + "\n"
-                
+               
                 # Send explanation
                 explanation = f"Analysis completed successfully. The results show patterns and insights from your dataset with {df.shape} rows and {df.shape} columns."
                 yield json.dumps({
@@ -941,27 +947,27 @@ Code:"""
                     "content": explanation,
                     "done": False
                 }) + "\n"
-                
+               
             else:
                 yield json.dumps({
                     "type": "error",
                     "content": f"Execution error: {result['error']}",
                     "done": False
                 }) + "\n"
-            
+           
             # Final done signal
             yield json.dumps({
                 "type": "analysis_complete",
                 "done": True
             }) + "\n"
-            
+           
         except Exception as e:
             yield json.dumps({
                 "type": "error",
                 "content": f"Analysis error: {str(e)}",
                 "done": True
             }) + "\n"
-    
+   
     return StreamingResponse(stream_data_analysis(), media_type="application/jsonl")
 
 @app.get("/csv-info")
@@ -975,12 +981,12 @@ def get_csv_info(
         UploadedCSV.user_id == current_user.id,
         UploadedCSV.session_id == session_id
     ).order_by(UploadedCSV.timestamp.desc()).first()
-    
+   
     if not csv_record:
         return {"has_csv": False}
-    
+   
     columns_info = json.loads(csv_record.columns_info) if csv_record.columns_info else {}
-    
+   
     return {
         "has_csv": True,
         "filename": csv_record.filename,
@@ -996,7 +1002,7 @@ def get_csv_info(
 def searxng_search(query: str = Query(..., description="Search query"), max_results: int = 5):
     """Search using local SearxNG instance."""
     searxng_url = "http://localhost:8888/search"  # Using local SearxNG instance
-    
+   
     params = {
         "q": query,
         "format": "json",
@@ -1004,13 +1010,13 @@ def searxng_search(query: str = Query(..., description="Search query"), max_resu
         "engines": "google,bing,duckduckgo",
         "pageno": 1
     }
-    
+   
     try:
         response = requests.get(searxng_url, params=params, timeout=15)
         response.raise_for_status()
-        
+       
         data = response.json()
-        
+       
         # Extract and format results
         results = []
         for result in data.get("results", [])[:max_results]:
@@ -1020,9 +1026,9 @@ def searxng_search(query: str = Query(..., description="Search query"), max_resu
                 "url": result.get("url", ""),
                 "engine": result.get("engine", "")
             })
-        
+       
         return {"results": results, "query": query}
-        
+       
     except Exception as e:
         return {"error": str(e), "results": []}
 
@@ -1080,7 +1086,7 @@ def upload_files(files: List[UploadFile] = File(...), session_id: str = Query(..
         with open(file_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
         extracted_text = None
-        
+       
         # Handle file types
         if filename.lower().endswith(".pdf"):
             try:
@@ -1106,7 +1112,7 @@ def upload_files(files: List[UploadFile] = File(...), session_id: str = Query(..
                 extracted_text = text
             except Exception as e:
                 extracted_text = None
-        
+       
         # Store in UploadedDocument
         doc = UploadedDocument(
             user_id=current_user.id,
@@ -1416,10 +1422,10 @@ def trial_remaining(current_user: User = Depends(get_current_user)):
 if os.path.exists(frontend_build_dir):
     app.mount("/", SPAStaticFiles(directory=frontend_build_dir, html=True), name="static")
 else:
-    print(f"⚠️  Frontend build directory not found: {frontend_build_dir}")
+    print(f"⚠️   Frontend build directory not found: {frontend_build_dir}")
 
 REQUIRED_MODELS = [
-    
+   
     "deepseek-coder-v2:latest"  # Added for data analysis
 ]
 
@@ -1445,4 +1451,5 @@ if __name__ == "__main__":
     port = int(os.getenv("PORT", 8000))
     print(f"🚀 Starting server on port {port}")
     print(f"🌐 Environment: PORT={os.getenv('PORT', 'Not set (using 8000)')}")
+
     uvicorn.run(app, host="0.0.0.0", port=port)
